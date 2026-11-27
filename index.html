@@ -204,5 +204,9 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="script.js?v=1" defer></script>
+  <script>
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js');
+  </script>
+</body>
 </body>
 </html>
