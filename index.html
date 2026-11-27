@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>MTG – 3-Player Pod &amp; Planechase</title>
+  <meta name="theme-color" content="#0b0d10">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/svg+xml" href="icon.svg">
+  <link rel="stylesheet" href="style.css?v=1">
+</head>
+<body>
+  <div class="toolbar">
+    <div class="wrap">
+      <div class="tabs">
+        <div class="tab active" id="tab-table">⚔️ Speeltafel (3P)</div>
+        <div class="tab" id="tab-plane">🌀 Planechase</div>
+        <div class="tab" id="tab-elves">🌿 Elves &amp; Overrun</div>
+        <div class="tab" id="tab-draft">🏆 Cube &amp; Pod</div>
+        <div class="tab" id="tab-oracle">🔍 Oracle &amp; Regels</div>
+      </div>
+    </div>
+  </div>
+
+  <main>
+    <!-- TAB 1: 3-PLAYER SPEELTAFEL -->
+    <section id="view-table">
+      <div class="top-controls">
+        <button id="btnReset20" class="primary">Nieuw 20 HP</button>
+        <button id="btnReset40">Nieuw 40 HP (EDH)</button>
+        <button id="btnOpenFinger">👆 Startspeler</button>
+        <div class="mana-pill" title="Floating Mana / Storm teller">
+          <span>🟢 Mana/Storm:</span>
+          <button class="mini-btn" id="btnManaMinus">-</button>
+          <b id="floatingMana">0</b>
+          <button class="mini-btn" id="btnManaPlus">+</button>
+          <button class="mini-btn" id="btnManaReset" style="color:#9ab0c7">0</button>
+        </div>
+      </div>
+
+      <!-- Bovenste 2 spelers (180° gedraaid voor overkant tafel) -->
+      <div class="opponents-row" id="opponentsRow"></div>
+
+      <!-- Onderste speler (jij) -->
+      <div id="selfSlot"></div>
+    </section>
+
+    <!-- TAB 2: PLANECHASE -->
+    <section id="view-plane" style="display:none">
+      <div class="panel plane-panel">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px">
+          <div>
+            <div class="label">Huidige Plane / Phenomenon</div>
+            <div style="font-size:18px;font-weight:900;color:#f7e7ac" id="planeName">Laden...</div>
+            <div class="small" id="planeType">Plane — Planechase</div>
+          </div>
+          <button id="btnNextPlane">⏭️ Planeswalk</button>
+        </div>
+
+        <div class="plane-art-wrap">
+          <img id="planeImg" src="" alt="Plane art" style="display:none">
+        </div>
+
+        <div class="plane-text" id="planeOracle"></div>
+        <div class="chaos-box" id="planeChaosBox">
+          <span class="chaos-badge">⚡ CHAOS</span>
+          <span id="planeChaos"></span>
+        </div>
+
+        <div class="planar-die-bar">
+          <div>
+            <div class="small">Planar Die deze beurt: <b id="dieRollCount" style="color:#f7e7ac">0x</b></div>
+            <div class="small">Volgende worp kost: <b id="dieNextCost" style="color:#3ad7a4">0 mana</b></div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <button id="btnNewTurnDie">Nieuwe Beurt</button>
+            <button id="btnRollPlanar" class="primary" style="padding:10px 16px;font-size:15px">🎲 Rol Planar Die</button>
+          </div>
+        </div>
+
+        <div id="planarResultBanner" class="planar-result">Klaar om te rollen</div>
+      </div>
+    </section>
+
+    <!-- TAB 3: MONO-GREEN ELVES & OVERRUN CALCULATOR -->
+    <section id="view-elves" style="display:none">
+      <div class="panel">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+          <div>
+            <div class="label">Mono-Green Elves Bord-status</div>
+            <div class="small">Reken direct je aanvalskracht &amp; Overrun lethal uit</div>
+          </div>
+          <button id="btnUntapElves" class="primary">🔄 Nieuwe Beurt (Alles Ready)</button>
+        </div>
+
+        <div class="elf-grid">
+          <div class="elf-box">
+            <div class="small">Ready 1/1 Elf Warriors</div>
+            <div class="elf-big" id="elfReady">0</div>
+            <div class="elf-btns">
+              <button class="dmg" data-elf="ready" data-d="-1">-1</button>
+              <button class="heal" data-elf="ready" data-d="1">+1</button>
+              <button class="heal" data-elf="ready" data-d="3">+3</button>
+            </div>
+          </div>
+
+          <div class="elf-box">
+            <div class="small">Summoning Sick (Net gelegd)</div>
+            <div class="elf-big" id="elfSick">0</div>
+            <div class="elf-btns">
+              <button class="dmg" data-elf="sick" data-d="-1">-1</button>
+              <button class="heal" data-elf="sick" data-d="1">+1</button>
+              <button class="heal" data-elf="sick" data-d="2">+2</button>
+            </div>
+          </div>
+
+          <div class="elf-box">
+            <div class="small">Overige Aanvallers (Lords/Elves)</div>
+            <div class="elf-big" id="elfOther">0</div>
+            <div class="elf-btns">
+              <button class="dmg" data-elf="other" data-d="-1">-1</button>
+              <button class="heal" data-elf="other" data-d="1">+1</button>
+            </div>
+          </div>
+
+          <div class="elf-box">
+            <div class="small">Globale +1/+1 Buff (bv. Imperious Perfect)</div>
+            <div class="elf-big" id="elfBuff">+0/+0</div>
+            <div class="elf-btns">
+              <button class="dmg" data-elf="buff" data-d="-1">-1</button>
+              <button class="heal" data-elf="buff" data-d="1">+1</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="overrun-bar">
+          <label style="display:flex;align-items:center;gap:10px;cursor:pointer;font-weight:800;font-size:15px">
+            <input type="checkbox" id="chkOverrun" style="width:20px;height:20px">
+            <span>🌲 OVERRUN ACTIEF (+3/+3 &amp; Trample)</span>
+          </label>
+          <div class="combat-math" id="combatMathOutput"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: BURN DRAFT CUBE & POD TRACKER -->
+    <section id="view-draft" style="display:none">
+      <div class="panel">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+          <div class="label">360-Card Cube – Draft &amp; Round-Robin</div>
+          <button id="btnAdvancePack" class="primary">Volgende Pack →</button>
+        </div>
+        <div class="pack-banner" id="packBanner">Pack 1 — Geef door naar LINKS ⬅️</div>
+
+        <div class="rr-list" id="rrList"></div>
+        <div style="margin-top:8px;text-align:right">
+          <button id="btnResetRR" style="font-size:12px;padding:5px 10px">Reset Toernooi-stand</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="label" style="margin-bottom:8px">Pod Deck Statistieken (Winst / Verlies)</div>
+        <div class="bar" style="margin-bottom:10px">
+          <input id="newDeckName" type="text" placeholder="Nieuw deck (bv. Sliver Swarm)" style="flex:1">
+          <button id="btnAddDeck" class="primary">+ Deck</button>
+        </div>
+        <div id="deckStatsList" class="res-list"></div>
+      </div>
+    </section>
+
+    <!-- TAB 5: ORACLE ZOEKER & RULES QUICK-CHECK -->
+    <section id="view-oracle" style="display:none">
+      <div class="panel">
+        <div class="label" style="margin-bottom:8px">Scryfall Oracle &amp; Cardmarket Prijs-zoeker</div>
+        <div class="bar">
+          <input id="oracleInput" type="text" placeholder="Typ kaartnaam (bv. Black Lotus, Overrun, Valgavoth)..." style="flex:1">
+          <button id="btnSearchOracle" class="primary">Zoek</button>
+        </div>
+        <div id="oracleResult" style="margin-top:12px"></div>
+      </div>
+
+      <div class="panel">
+        <div class="label" style="margin-bottom:8px">MTG 3-Player &amp; Combat Spiekbriefje</div>
+        <div class="rule-item"><b>APNAP-volgorde (3 spelers):</b> Gaan meerdere triggers tegelijk op de stack? Dan legt eerst de <i>Active Player</i> (wiens beurt het is) zijn triggers op de stack, daarna de volgende speler met de klok mee. De stack lost van <b>boven naar onder</b> op (laatste erop = eerst uitgevoerd).</div>
+        <div class="rule-item"><b>Trample + Deathtouch combo:</b> Heeft een aanvaller zowel Trample als Deathtouch, dan hoeft hij maar <b>1 punt lethal damage</b> aan elke blokker toe te wijzen; alle overige schade gaat direct door naar de speler!</div>
+        <div class="rule-item"><b>First Strike &amp; Double Strike:</b> Tijdens combat is er eerst een aparte <i>First Strike Damage Step</i>. Overleeft een blokker die niet, dan deelt hij geen normale schade meer terug.</div>
+        <div class="rule-item"><b>Planechase in 3-Player:</b> Alleen de speler wiens beurt het is mag de Planar Die rollen (als sorcery speed). Bij <i>Planeswalk</i> gaat de hele tafel naar de nieuwe Plane.</div>
+        <div class="rule-item"><b>Commander Damage:</b> 21 combat damage van één specifieke Commander schakelt die speler direct uit (ongeacht hoeveel leven hij nog heeft).</div>
+      </div>
+    </section>
+  </main>
+
+  <!-- FINGER CHOOSER OVERLAY (CHWAZI-STIJL) -->
+  <div id="fingerOverlay" class="finger-overlay" style="display:none">
+    <div class="finger-header">
+      <div>
+        <b>👆 Leg allemaal 1 vinger op het scherm</b>
+        <div class="small" id="fingerStatus">Wachten op vingers...</div>
+      </div>
+      <button id="btnCloseFinger">Sluiten</button>
+    </div>
+    <canvas id="fingerCanvas"></canvas>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="script.js?v=1" defer></script>
+</body>
+</html>
