@@ -50,19 +50,42 @@ const PACK_DIRECTIONS = [
   'Pack 3 — Geef door naar LINKS ⬅️'
 ];
 
+// Mana-themakleuren per speler (W, U, B, R, G, Colorless)
+const MANA_THEMES = [
+  { name: 'Green', color: '#3ad7a4' },
+  { name: 'Blue', color: '#67b7ff' },
+  { name: 'Red', color: '#f87171' },
+  { name: 'Black', color: '#c084fc' },
+  { name: 'White', color: '#f0cf65' },
+  { name: 'Colorless', color: '#94a3b8' }
+];
+
 const STATE_KEY = 'mtg-pod-companion-v1';
 let STATE = JSON.parse(localStorage.getItem(STATE_KEY) || '{}');
-if (!STATE.players) {
+
+if (!STATE.players || !STATE.players.length) {
   STATE.players = [
-    { id: 'p0', name: 'Speler 2', life: 20, poison: 0, monarch: false, flipped: true, cmd: { p1: 0, p2: 0 }, showCmd: false },
-    { id: 'p1', name: 'Speler 3', life: 20, poison: 0, monarch: false, flipped: true, cmd: { p0: 0, p2: 0 }, showCmd: false },
-    { id: 'p2', name: 'Niké (Elves)', life: 20, poison: 0, monarch: false, flipped: false, cmd: { p0: 0, p1: 0 }, showCmd: false }
+    { id: 'p0', name: 'Speler 2', life: 20, poison: 0, energy: 0, exp: 0, tax: 0, colorIdx: 1, monarch: false, flipped: true, cmd: {}, showCmd: false },
+    { id: 'p1', name: 'Speler 3', life: 20, poison: 0, energy: 0, exp: 0, tax: 0, colorIdx: 2, monarch: false, flipped: true, cmd: {}, showCmd: false },
+    { id: 'p2', name: 'Niké (Elves)', life: 20, poison: 0, energy: 0, exp: 0, tax: 0, colorIdx: 0, monarch: false, flipped: false, cmd: {}, showCmd: false }
   ];
 }
+
+// Migreer oudere speler-objecten netjes naar nieuwe velden
+STATE.players.forEach((p, idx) => {
+  if (!p.id) p.id = `p_${Date.now()}_${idx}`;
+  if (typeof p.energy !== 'number') p.energy = 0;
+  if (typeof p.exp !== 'number') p.exp = 0;
+  if (typeof p.tax !== 'number') p.tax = 0;
+  if (typeof p.colorIdx !== 'number') p.colorIdx = idx % MANA_THEMES.length;
+  if (!p.cmd) p.cmd = {};
+});
+
+if (typeof STATE.activeTurnIdx !== 'number') STATE.activeTurnIdx = 0;
 if (typeof STATE.mana !== 'number') STATE.mana = 0;
 if (!STATE.elves) STATE.elves = { ready: 2, sick: 1, other: 1, buff: 0, overrun: false };
 if (typeof STATE.packIdx !== 'number') STATE.packIdx = 0;
-if (!STATE.rrScores) STATE.rrScores = [0, 0, 0];
+if (!STATE.rrScores) STATE.rrScores = STATE.players.map(() => 0);
 if (!STATE.decks) {
   STATE.decks = [
     { name: 'Mono-Green Elves (60)', wins: 0, losses: 0 },
@@ -75,6 +98,10 @@ if (!STATE.decks) {
 let PLANES_DECK = JSON.parse(localStorage.getItem('mtg-planes-cache') || 'null') || [...FALLBACK_PLANES];
 let CURRENT_PLANE_IDX = 0;
 let DIE_ROLLS_THIS_TURN = 0;
+
+// Tijdelijke HP-delta's (bv. -5 of +3) per speler
+const LIFE_DELTAS = {};
+const DELTA_TIMERS = {};
 
 function saveState() {
   localStorage.setItem(STATE_KEY, JSON.stringify(STATE));
@@ -111,28 +138,73 @@ function switchTab(target) {
 TABS.forEach(t => document.getElementById(`tab-${t}`).onclick = () => switchTab(t));
 
 // ==========================================
-// 1. 3-PLAYER SPEELTAFEL
+// 1. DYNAMISCHE MULTIPLAYER SPEELTAFEL
 // ==========================================
+function isLandscape() {
+  return window.innerWidth > window.innerHeight;
+}
+
+function applyDefaultOrientationFlips() {
+  const count = STATE.players.length;
+  const landscape = isLandscape();
+
+  STATE.players.forEach((p, idx) => {
+    if (landscape) {
+      // Liggend op tafel: bovenste rij (eerste helft van de spelers) kijkt naar overkant
+      const topRowCount = Math.ceil(count / 2);
+      p.flipped = idx < topRowCount;
+    } else {
+      // Staand: alleen bij 2 spelers staat speler 1 tegenover speler 2
+      p.flipped = (count === 2 && idx === 0);
+    }
+  });
+}
+
+window.addEventListener('orientationchange', () => {
+  setTimeout(() => {
+    applyDefaultOrientationFlips();
+    saveState();
+    renderTable();
+  }, 150);
+});
+
+function trackLifeDelta(playerId, diff) {
+  LIFE_DELTAS[playerId] = (LIFE_DELTAS[playerId] || 0) + diff;
+  clearTimeout(DELTA_TIMERS[playerId]);
+  DELTA_TIMERS[playerId] = setTimeout(() => {
+    delete LIFE_DELTAS[playerId];
+    renderTable();
+  }, 3000);
+}
+
 function renderPlayerCard(p, idx) {
   const others = STATE.players.filter((_, i) => i !== idx);
+  const accent = MANA_THEMES[p.colorIdx % MANA_THEMES.length].color;
+  const isTurn = (STATE.activeTurnIdx % STATE.players.length) === idx;
+  const delta = LIFE_DELTAS[p.id];
+
   const cmdHtml = others.map(o => `
     <div class="cmd-row">
-      <span>Commander dmg van <b>${o.name}</b>:</span>
+      <span>Cmdr dmg van <b>${o.name}</b>:</span>
       <div style="display:flex;align-items:center;gap:6px">
         <button class="mini-btn dmg" data-cmd-p="${idx}" data-cmd-from="${o.id}" data-d="-1">-1</button>
-        <b style="color:${(p.cmd[o.id] || 0) >= 21 ? '#f87171' : '#f7e7ac'}">${p.cmd[o.id] || 0}/21</b>
+        <b style="color:${(p.cmd[o.id] || 0) >= 21 ? '#f87171' : '#fae8a8'}">${p.cmd[o.id] || 0}/21</b>
         <button class="mini-btn heal" data-cmd-p="${idx}" data-cmd-from="${o.id}" data-d="1">+1</button>
       </div>
     </div>
   `).join('');
 
   return `
-    <div class="player-card ${p.flipped ? 'flipped' : ''} ${p.monarch ? 'monarch' : ''} ${p.life <= 0 ? 'dead' : ''}">
+    <div class="player-card ${p.flipped ? 'flipped' : ''} ${p.monarch ? 'monarch' : ''} ${isTurn ? 'active-turn' : ''} ${p.life <= 0 || p.poison >= 10 ? 'dead' : ''}" style="--p-accent:${accent}">
       <div class="p-head">
-        <input class="p-name" data-pname="${idx}" value="${p.name}" aria-label="Spelernaam">
-        <div style="display:flex;gap:5px">
-          <span class="chip-toggle ${p.monarch ? 'on' : ''}" data-monarch="${idx}">👑 Monarch</span>
+        <div class="p-name-wrap">
+          <button class="color-dot" data-color="${idx}" title="Wissel kleuraccent"></button>
+          <input class="p-name" data-pname="${idx}" value="${p.name}" aria-label="Spelernaam">
+        </div>
+        <div class="p-actions">
+          <span class="chip-toggle ${p.monarch ? 'on' : ''}" data-monarch="${idx}" title="Monarch">👑</span>
           <span class="chip-toggle" data-flip="${idx}" title="Draai kaart 180°">🔄</span>
+          ${STATE.players.length > 2 ? `<span class="chip-toggle" data-remove-player="${idx}" title="Verwijder speler" style="color:#fca5a5">✕</span>` : ''}
         </div>
       </div>
 
@@ -141,7 +213,11 @@ function renderPlayerCard(p, idx) {
           <button class="dmg" data-life="${idx}" data-d="-5">-5</button>
           <button class="dmg" data-life="${idx}" data-d="-1">-1</button>
         </div>
-        <div class="p-life">${p.life}</div>
+        <div class="p-life-center">
+          ${delta ? `<div class="life-delta ${delta > 0 ? 'pos' : 'neg'}">${delta > 0 ? '+' + delta : delta}</div>` : ''}
+          <div class="p-life">${p.life}</div>
+          ${isTurn ? `<div style="font-size:10px;color:var(--brand);font-weight:800;margin-top:3px">● AAN DE BEURT</div>` : ''}
+        </div>
         <div class="p-btn-col">
           <button class="heal" data-life="${idx}" data-d="5">+5</button>
           <button class="heal" data-life="${idx}" data-d="1">+1</button>
@@ -149,23 +225,47 @@ function renderPlayerCard(p, idx) {
       </div>
 
       <div class="p-sub-row">
-        <div style="display:flex;align-items:center;gap:5px">
-          <span class="chip-toggle poison ${p.poison > 0 ? 'on' : ''}">☠️ Poison: <b>${p.poison}</b></span>
+        <div style="display:flex;align-items:center;gap:4px">
+          <span class="chip-toggle poison ${p.poison > 0 ? 'on' : ''}">☠️ <b>${p.poison}</b></span>
           <button class="mini-btn dmg" data-pois="${idx}" data-d="-1">-</button>
           <button class="mini-btn heal" data-pois="${idx}" data-d="1">+</button>
         </div>
-        <button class="mini-btn" data-toggle-cmd="${idx}">⚔️ Cmdr Dmg</button>
+        <div style="display:flex;align-items:center;gap:4px">
+          <span class="chip-toggle tax ${p.tax > 0 ? 'on' : ''}" data-tax="${idx}" title="Commander Tax (+2 mana)">💎 +${p.tax}</span>
+          <button class="mini-btn" data-toggle-cmd="${idx}">⚔️ Extra</button>
+        </div>
       </div>
 
-      ${p.showCmd ? `<div class="cmd-drawer">${cmdHtml}</div>` : ''}
+      ${p.showCmd ? `
+        <div class="cmd-drawer">
+          <div class="extra-counters">
+            <div class="cmd-row">
+              <span>⚡ Energy: <b>${p.energy}</b></span>
+              <div style="display:flex;gap:4px">
+                <button class="mini-btn dmg" data-energy="${idx}" data-d="-1">-</button>
+                <button class="mini-btn heal" data-energy="${idx}" data-d="1">+</button>
+              </div>
+            </div>
+            <div class="cmd-row">
+              <span>⭐ Exp: <b>${p.exp}</b></span>
+              <div style="display:flex;gap:4px">
+                <button class="mini-btn dmg" data-exp="${idx}" data-d="-1">-</button>
+                <button class="mini-btn heal" data-exp="${idx}" data-d="1">+</button>
+              </div>
+            </div>
+          </div>
+          ${cmdHtml}
+        </div>
+      ` : ''}
     </div>
   `;
 }
 
 function renderTable() {
   document.getElementById('floatingMana').textContent = STATE.mana;
-  document.getElementById('opponentsRow').innerHTML = renderPlayerCard(STATE.players[0], 0) + renderPlayerCard(STATE.players[1], 1);
-  document.getElementById('selfSlot').innerHTML = renderPlayerCard(STATE.players[2], 2);
+  const grid = document.getElementById('playersGrid');
+  grid.dataset.count = STATE.players.length;
+  grid.innerHTML = STATE.players.map((p, idx) => renderPlayerCard(p, idx)).join('');
 
   // Event listeners
   document.querySelectorAll('[data-pname]').forEach(inp => {
@@ -174,10 +274,19 @@ function renderTable() {
       saveState(); renderRoundRobin();
     };
   });
+  document.querySelectorAll('[data-color]').forEach(btn => {
+    btn.onclick = () => {
+      const p = STATE.players[parseInt(btn.dataset.color, 10)];
+      p.colorIdx = (p.colorIdx + 1) % MANA_THEMES.length;
+      saveState(); renderTable();
+    };
+  });
   document.querySelectorAll('[data-life]').forEach(btn => {
     btn.onclick = () => {
       const p = STATE.players[parseInt(btn.dataset.life, 10)];
-      p.life += parseInt(btn.dataset.d, 10);
+      const d = parseInt(btn.dataset.d, 10);
+      p.life += d;
+      trackLifeDelta(p.id, d);
       saveState(); renderTable();
     };
   });
@@ -185,6 +294,27 @@ function renderTable() {
     btn.onclick = () => {
       const p = STATE.players[parseInt(btn.dataset.pois, 10)];
       p.poison = Math.max(0, p.poison + parseInt(btn.dataset.d, 10));
+      saveState(); renderTable();
+    };
+  });
+  document.querySelectorAll('[data-tax]').forEach(el => {
+    el.onclick = () => {
+      const p = STATE.players[parseInt(el.dataset.tax, 10)];
+      p.tax = (p.tax >= 12) ? 0 : p.tax + 2;
+      saveState(); renderTable();
+    };
+  });
+  document.querySelectorAll('[data-energy]').forEach(btn => {
+    btn.onclick = () => {
+      const p = STATE.players[parseInt(btn.dataset.energy, 10)];
+      p.energy = Math.max(0, p.energy + parseInt(btn.dataset.d, 10));
+      saveState(); renderTable();
+    };
+  });
+  document.querySelectorAll('[data-exp]').forEach(btn => {
+    btn.onclick = () => {
+      const p = STATE.players[parseInt(btn.dataset.exp, 10)];
+      p.exp = Math.max(0, p.exp + parseInt(btn.dataset.d, 10));
       saveState(); renderTable();
     };
   });
@@ -202,6 +332,18 @@ function renderTable() {
       const p = STATE.players[parseInt(el.dataset.flip, 10)];
       p.flipped = !p.flipped;
       saveState(); renderTable();
+    };
+  });
+  document.querySelectorAll('[data-remove-player]').forEach(el => {
+    el.onclick = () => {
+      if (STATE.players.length <= 2) return;
+      const idx = parseInt(el.dataset.removePlayer, 10);
+      const removed = STATE.players.splice(idx, 1)[0];
+      STATE.rrScores.splice(idx, 1);
+      if (STATE.activeTurnIdx >= STATE.players.length) STATE.activeTurnIdx = 0;
+      applyDefaultOrientationFlips();
+      saveState(); renderTable(); renderRoundRobin();
+      showToast(`${removed.name} verwijderd`);
     };
   });
   document.querySelectorAll('[data-toggle-cmd]').forEach(btn => {
@@ -225,14 +367,54 @@ function resetLife(startHp) {
   STATE.players.forEach(p => {
     p.life = startHp;
     p.poison = 0;
+    p.energy = 0;
+    p.exp = 0;
+    p.tax = 0;
     p.monarch = false;
-    p.cmd = { p0: 0, p1: 0, p2: 0 };
+    p.cmd = {};
   });
   STATE.mana = 0;
+  STATE.activeTurnIdx = 0;
   saveState();
   renderTable();
   showToast(`Nieuw potje gestart op ${startHp} HP!`);
 }
+
+document.getElementById('btnAddPlayer').onclick = () => {
+  if (STATE.players.length >= 6) {
+    showToast('Maximaal 6 spelers bereikt');
+    return;
+  }
+  const num = STATE.players.length + 1;
+  const defaultHp = STATE.players[0]?.life >= 30 ? 40 : 20;
+  STATE.players.push({
+    id: `p_${Date.now()}`,
+    name: `Speler ${num}`,
+    life: defaultHp,
+    poison: 0,
+    energy: 0,
+    exp: 0,
+    tax: 0,
+    colorIdx: (num - 1) % MANA_THEMES.length,
+    monarch: false,
+    flipped: false,
+    cmd: {},
+    showCmd: false
+  });
+  STATE.rrScores.push(0);
+  applyDefaultOrientationFlips();
+  saveState();
+  renderTable();
+  renderRoundRobin();
+  showToast(`Speler ${num} toegevoegd!`);
+};
+
+document.getElementById('btnNextTurn').onclick = () => {
+  STATE.activeTurnIdx = (STATE.activeTurnIdx + 1) % STATE.players.length;
+  saveState();
+  renderTable();
+  showToast(`Beurt: ${STATE.players[STATE.activeTurnIdx].name}`);
+};
 
 document.getElementById('btnReset20').onclick = () => resetLife(20);
 document.getElementById('btnReset40').onclick = () => resetLife(40);
@@ -351,7 +533,7 @@ function renderElves() {
   document.getElementById('combatMathOutput').innerHTML = `
     <div>Aanvallers deze beurt: <b>${attackers}</b> (totaal ${totalBoardCreatures} creatures op bord)</div>
     <div>Kracht per aanvallende Elf: <b>${basePower}/${basePower}</b> ${e.overrun ? '<span style="color:#3ad7a4">(met TRAMPLE)</span>' : ''}</div>
-    <div style="font-size:18px;color:#f7e7ac;margin-top:4px">Totale Aanvalsschade: <b>${totalPower} damage</b></div>
+    <div style="font-size:18px;color:#fae8a8;margin-top:4px">Totale Aanvalsschade: <b>${totalPower} damage</b></div>
   `;
 }
 
@@ -383,28 +565,27 @@ document.getElementById('btnUntapElves').onclick = () => {
 function renderRoundRobin() {
   document.getElementById('packBanner').textContent = PACK_DIRECTIONS[STATE.packIdx % 3];
   const p = STATE.players;
-  const matches = [
-    { label: `Ronde 1: ${p[0].name} vs ${p[1].name}`, bye: `${p[2].name} wacht / 3P pod` },
-    { label: `Ronde 2: ${p[1].name} vs ${p[2].name}`, bye: `${p[0].name} wacht` },
-    { label: `Ronde 3: ${p[0].name} vs ${p[2].name}`, bye: `${p[1].name} wacht` }
-  ];
+  while (STATE.rrScores.length < p.length) STATE.rrScores.push(0);
 
-  const standHtml = p.map((pl, i) => `
-    <div class="rr-row">
-      <div><b>${pl.name}</b> <span class="small">(${matches[i].label})</span></div>
-      <div style="display:flex;align-items:center;gap:6px">
-        <b style="color:#f7e7ac">${STATE.rrScores[i]} pt</b>
-        <button class="mini-btn heal" data-rr="${i}" data-pts="3">+3W</button>
-        <button class="mini-btn" data-rr="${i}" data-pts="1">+1G</button>
+  const standHtml = p.map((pl, i) => {
+    const opp = p[(i + 1) % p.length];
+    return `
+      <div class="rr-row">
+        <div><b>${pl.name}</b> <span class="small">(vs ${opp ? opp.name : 'Pod'})</span></div>
+        <div style="display:flex;align-items:center;gap:6px">
+          <b style="color:#fae8a8">${STATE.rrScores[i] || 0} pt</b>
+          <button class="mini-btn heal" data-rr="${i}" data-pts="3">+3W</button>
+          <button class="mini-btn" data-rr="${i}" data-pts="1">+1G</button>
+        </div>
       </div>
-    </div>
-  `).join('');
+    `;
+  }).join('');
 
   document.getElementById('rrList').innerHTML = standHtml;
   document.querySelectorAll('[data-rr]').forEach(btn => {
     btn.onclick = () => {
       const idx = parseInt(btn.dataset.rr, 10);
-      STATE.rrScores[idx] += parseInt(btn.dataset.pts, 10);
+      STATE.rrScores[idx] = (STATE.rrScores[idx] || 0) + parseInt(btn.dataset.pts, 10);
       saveState(); renderRoundRobin();
     };
   });
@@ -416,7 +597,7 @@ document.getElementById('btnAdvancePack').onclick = () => {
 };
 
 document.getElementById('btnResetRR').onclick = () => {
-  STATE.rrScores = [0, 0, 0];
+  STATE.rrScores = STATE.players.map(() => 0);
   STATE.packIdx = 0;
   saveState(); renderRoundRobin();
 };
@@ -429,7 +610,7 @@ function renderDeckStats() {
       <div style="display:flex;gap:6px">
         <button class="mini-btn heal" data-dw="${idx}">+Win</button>
         <button class="mini-btn dmg" data-dl="${idx}">+Loss</button>
-        <button class="mini-btn" style="color:#9ab0c7" data-ddel="${idx}">✕</button>
+        <button class="mini-btn" style="color:#8fa6c2" data-ddel="${idx}">✕</button>
       </div>
     </div>
   `).join('');
@@ -469,7 +650,7 @@ async function searchScryfallCard() {
       <div class="oracle-card">
         ${img ? `<img src="${img}" alt="${c.name}">` : ''}
         <div style="flex:1;min-width:200px">
-          <div style="font-size:17px;font-weight:900;color:#f7e7ac">${c.name} <span class="small">${c.mana_cost || ''}</span></div>
+          <div style="font-size:17px;font-weight:900;color:#fae8a8">${c.name} <span class="small">${c.mana_cost || ''}</span></div>
           <div class="small" style="margin-bottom:8px">${c.type_line} • Cardmarket: <b style="color:#3ad7a4">${eur}</b></div>
           <div style="font-size:13px;line-height:1.45">${oracle}</div>
         </div>
@@ -492,7 +673,7 @@ const ctx = canvas.getContext('2d');
 let touches = new Map();
 let fingerTimer = null;
 let winnerId = null;
-const COLORS = ['#3ad7a4', '#67b7ff', '#eacb6b', '#f87171', '#c084fc'];
+const COLORS = ['#3ad7a4', '#67b7ff', '#f0cf65', '#f87171', '#c084fc'];
 
 function resizeCanvas() {
   canvas.width = window.innerWidth;
@@ -521,10 +702,10 @@ function drawFingers() {
     const isWin = winnerId === id;
     ctx.beginPath();
     ctx.arc(pt.x, pt.y, isWin ? 68 : 48, 0, Math.PI * 2);
-    ctx.fillStyle = isWin ? 'rgba(234,203,107,0.35)' : 'rgba(255,255,255,0.08)';
+    ctx.fillStyle = isWin ? 'rgba(240,207,101,0.35)' : 'rgba(255,255,255,0.08)';
     ctx.fill();
     ctx.lineWidth = isWin ? 6 : 4;
-    ctx.strokeStyle = isWin ? '#eacb6b' : COLORS[i % COLORS.length];
+    ctx.strokeStyle = isWin ? '#f0cf65' : COLORS[i % COLORS.length];
     ctx.stroke();
     i++;
   });
