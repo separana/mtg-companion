@@ -3,17 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-  <title>MTG – 3-Player Pod &amp; Planechase</title>
-  <meta name="theme-color" content="#0b0d10">
+  <title>MTG – Pod &amp; Planechase Companion</title>
+  <meta name="theme-color" content="#080a0e">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/svg+xml" href="icon.svg">
-  <link rel="stylesheet" href="style.css?v=1">
+  <link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
   <div class="toolbar">
     <div class="wrap">
       <div class="tabs">
-        <div class="tab active" id="tab-table">⚔️ Speeltafel (3P)</div>
+        <div class="tab active" id="tab-table">⚔️ Speeltafel</div>
         <div class="tab" id="tab-plane">🌀 Planechase</div>
         <div class="tab" id="tab-elves">🌿 Elves &amp; Overrun</div>
         <div class="tab" id="tab-draft">🏆 Cube &amp; Pod</div>
@@ -23,26 +23,25 @@
   </div>
 
   <main>
-    <!-- TAB 1: 3-PLAYER SPEELTAFEL -->
+    <!-- TAB 1: DYNAMISCHE MULTIPLAYER SPEELTAFEL -->
     <section id="view-table">
       <div class="top-controls">
         <button id="btnReset20" class="primary">Nieuw 20 HP</button>
-        <button id="btnReset40">Nieuw 40 HP (EDH)</button>
+        <button id="btnReset40" class="primary">Nieuw 40 HP (EDH)</button>
+        <button id="btnAddPlayer">+ Speler</button>
+        <button id="btnNextTurn">⏭️ Beurt</button>
         <button id="btnOpenFinger">👆 Startspeler</button>
         <div class="mana-pill" title="Floating Mana / Storm teller">
           <span>🟢 Mana/Storm:</span>
-          <button class="mini-btn" id="btnManaMinus">-</button>
+          <button class="mini-btn dmg" id="btnManaMinus">-</button>
           <b id="floatingMana">0</b>
-          <button class="mini-btn" id="btnManaPlus">+</button>
-          <button class="mini-btn" id="btnManaReset" style="color:#9ab0c7">0</button>
+          <button class="mini-btn heal" id="btnManaPlus">+</button>
+          <button class="mini-btn" id="btnManaReset" style="color:#8fa6c2">0</button>
         </div>
       </div>
 
-      <!-- Bovenste 2 spelers (180° gedraaid voor overkant tafel) -->
-      <div class="opponents-row" id="opponentsRow"></div>
-
-      <!-- Onderste speler (jij) -->
-      <div id="selfSlot"></div>
+      <!-- Dynamisch raster (past zich automatisch aan bij 2-6 spelers & staand/liggend) -->
+      <div id="playersGrid" class="players-grid"></div>
     </section>
 
     <!-- TAB 2: PLANECHASE -->
@@ -51,7 +50,7 @@
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px">
           <div>
             <div class="label">Huidige Plane / Phenomenon</div>
-            <div style="font-size:18px;font-weight:900;color:#f7e7ac" id="planeName">Laden...</div>
+            <div style="font-size:18px;font-weight:900;color:#fae8a8" id="planeName">Laden...</div>
             <div class="small" id="planeType">Plane — Planechase</div>
           </div>
           <button id="btnNextPlane">⏭️ Planeswalk</button>
@@ -69,7 +68,7 @@
 
         <div class="planar-die-bar">
           <div>
-            <div class="small">Planar Die deze beurt: <b id="dieRollCount" style="color:#f7e7ac">0x</b></div>
+            <div class="small">Planar Die deze beurt: <b id="dieRollCount" style="color:#fae8a8">0x</b></div>
             <div class="small">Volgende worp kost: <b id="dieNextCost" style="color:#3ad7a4">0 mana</b></div>
           </div>
           <div style="display:flex;gap:8px;align-items:center">
@@ -180,11 +179,11 @@
       </div>
 
       <div class="panel">
-        <div class="label" style="margin-bottom:8px">MTG 3-Player &amp; Combat Spiekbriefje</div>
-        <div class="rule-item"><b>APNAP-volgorde (3 spelers):</b> Gaan meerdere triggers tegelijk op de stack? Dan legt eerst de <i>Active Player</i> (wiens beurt het is) zijn triggers op de stack, daarna de volgende speler met de klok mee. De stack lost van <b>boven naar onder</b> op (laatste erop = eerst uitgevoerd).</div>
+        <div class="label" style="margin-bottom:8px">MTG Multiplayer &amp; Combat Spiekbriefje</div>
+        <div class="rule-item"><b>APNAP-volgorde (Multiplayer):</b> Gaan meerdere triggers tegelijk op de stack? Dan legt eerst de <i>Active Player</i> (wiens beurt het is) zijn triggers op de stack, daarna de volgende speler met de klok mee. De stack lost van <b>boven naar onder</b> op (laatste erop = eerst uitgevoerd).</div>
         <div class="rule-item"><b>Trample + Deathtouch combo:</b> Heeft een aanvaller zowel Trample als Deathtouch, dan hoeft hij maar <b>1 punt lethal damage</b> aan elke blokker toe te wijzen; alle overige schade gaat direct door naar de speler!</div>
         <div class="rule-item"><b>First Strike &amp; Double Strike:</b> Tijdens combat is er eerst een aparte <i>First Strike Damage Step</i>. Overleeft een blokker die niet, dan deelt hij geen normale schade meer terug.</div>
-        <div class="rule-item"><b>Planechase in 3-Player:</b> Alleen de speler wiens beurt het is mag de Planar Die rollen (als sorcery speed). Bij <i>Planeswalk</i> gaat de hele tafel naar de nieuwe Plane.</div>
+        <div class="rule-item"><b>Planechase in Multiplayer:</b> Alleen de speler wiens beurt het is mag de Planar Die rollen (als sorcery speed). Bij <i>Planeswalk</i> gaat de hele tafel naar de nieuwe Plane.</div>
         <div class="rule-item"><b>Commander Damage:</b> 21 combat damage van één specifieke Commander schakelt die speler direct uit (ongeacht hoeveel leven hij nog heeft).</div>
       </div>
     </section>
@@ -203,10 +202,9 @@
   </div>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script src="script.js?v=1" defer></script>
+  <script src="script.js?v=2" defer></script>
   <script>
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js');
   </script>
-</body>
 </body>
 </html>
